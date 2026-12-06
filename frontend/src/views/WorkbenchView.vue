@@ -46,9 +46,13 @@
         </tr>
       </thead>
       <tbody>
-        <tr v-for="row in rows" :key="String(row.id)" :data-testid="`row-${row.id}`" :data-status="String(row.status)">
+        <tr v-for="row in rows" :key="String(row.id)" :data-testid="`row-${row.id}`" :data-status="String(row.status)" :class="{ 'row-abnormal': row.abnormal }">
           <td v-for="column in meta.fields" :key="column">{{ row[column] ?? '—' }}</td>
-          <td>{{ row.status }}</td>
+          <td>
+            <span class="status-text">{{ row.status }}</span>
+            <span v-if="row.abnormal" class="abnormal-badge" data-testid="abnormal-badge">异常</span>
+            <span v-else-if="row['受理结论'] === '受理通过'" class="accept-badge">已受理</span>
+          </td>
           <td class="row-actions">
             <button
               v-for="action in meta.actions"

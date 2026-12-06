@@ -1,6 +1,6 @@
-"""业务路由汇总：所有模块共用一套资源路由，由领域服务完成分派。"""
-from __future__ import annotations
+"""业务路由汇总：签名受理工作流路由在前，统一资源路由在后按模块 key 分派。"""
+from app.routers import resource, signing
 
-from app.routers import resource
-
-ROUTERS = [resource]
+# signing 中包含 /api/sign/* 与 /api/request/accept 等两段路径，
+# 必须先于 resource 的 /api/{module}/{entry_id} 注册，避免被动态路径吞掉。
+ROUTERS = [signing, resource]

@@ -251,3 +251,32 @@ h2 {
     max-height: 90dvh;
   }
 }
+
+/* 签名受理 / 吊销生效边界的状态标记 */
+.abnormal-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 18px;
+  color: #b42318;
+  background: #fef3f2;
+  border: 1px solid #fecdca;
+  white-space: nowrap;
+}
+.accept-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 18px;
+  color: #175849;
+  background: #ecfdf3;
+  border: 1px solid #abefc6;
+  white-space: nowrap;
+}
+.data-table tr.row-abnormal td {
+  background: #fff7f6;
+}

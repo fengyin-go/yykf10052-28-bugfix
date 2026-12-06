@@ -11,7 +11,7 @@
 .
 ├── frontend/                 Vue 3 + Vite + TypeScript 前端
 │   ├── src/views/WorkbenchView.vue|tsx  全部模块共享工作台
-│   ├── src/data/modules.ts              18个业务模块配置
+│   ├── src/data/modules.ts              业务模块配置（20 个资源模块 + 额度日结）
 │   ├── src/api/              统一请求封装
 │   └── vite.config.ts        dev server 配置（open: false）
 ├── backend/                  FastAPI（Python） 后端
@@ -70,6 +70,41 @@ npm run dev
 | 批量签章 | `batch` | 批量签章 | 批次编号、任务数量、完成条数 |
 | 链上存证 | `notarize` | 存证 | 存证编号、交易哈希、存证时间 |
 | 额度管理 | `limit` | 额度 | 额度编号、日剩余量、月剩余量 |
+| 额度日结 | `settlement` | 日结记录 | 结算编号、日期、受理标识、证书编号、扣减状态 |
+
+## 签名受理与吊销生效边界
+
+证书吊销只有在动作「吊销确认」后才构成**已经生效的停用**（记录 `生效时间` 与单调
+`生效序号` 作为生效边界）。`草稿`、`待确认`、`已撤回` 的吊销单一律不得拦截签名请求；
+签名请求列表里的异常标记（`abnormal=true`、附注中的「证书已吊销：<吊销编号>…」）
+只允许来自 `status=已确认` 的吊销单，且回执引用的是实际生效的那一张吊销单。
+
+签名登记采用「受理 → 完成核销」两阶段，额度日结与签名待办共用同一份受理记录：
+
+1. **受理**：`POST /api/request`（通用登记入口，服务端自动落受理口径）或
+   `POST /api/sign/accept`（别名 `/api/sign/register`、`/api/request/accept`）。
+   返回稳定的 `受理标识`（`SL-YYYYMMDD-序号`，也可用请求 `id`/`请求编号` 查回），
+   同时冻结受理时的吊销边界快照、生成一条 `待核销` 日结行；**此阶段不扣额度**。
+2. **完成接办**：`POST /api/request/{id}/actions`（动作 `请求确认`）或
+   `POST /api/sign/complete`（别名 `/api/sign/continue`、`/api/sign/retry`、
+   `/api/request/complete`），入参用 `accept_id`/`受理标识`/`id`/`请求编号` 定位。
+   首次完成按受理标识**幂等**核销一次 `limit.日剩余量`，并把同一条
+   `settlement` 日结行置为 `已扣额`（记录扣减前后余量）；回包中断后用同一标识
+   重试只回放原回执（`replayed=true`），**不再次扣额度**。
+3. **边界口径**：受理资格按事件序号逐次核对——受理早于吊销生效边界的原受理，
+   即使管理员随后确认停用，仍可凭原受理标识接办完成；生效之后的新请求按实际
+   生效吊销拦截（`受理结论=已停用拦截`），拦截不产生扣额，且无法完成。
+4. **查回与核对**：
+   - `GET /api/sign/accept/{ref}`（或 `GET /api/sign/lookup?ref=`）：原受理查回；
+   - `GET /api/sign/todo?include_done=false`：签名待办（默认只列仍可续办项）；
+   - `GET /api/sign/settlement?date=&cert=` 与 `GET /api/settlement/daily`：额度日结；
+     历史 `limit` 中非数值的示例余量原样保留、不参与扣减（兼容历史记录）；
+   - `GET /api/sign/trace?cert=C7`（别名 `/api/cert-trace/C7`）：把一张证书的
+     **登记**、**停用（生效边界）**、**实际额度扣减**三段分别解释，C7 与不相关
+     C8 各自独立核对。
+
+`/api/sign/complete` 支持可选 `simulate_interrupt: true`：业务先提交、本次回包
+返回 503，用于演练「登记完成回包中断 → 同一标识重试 → 只扣一次额度」。
 
 ## 约定
 

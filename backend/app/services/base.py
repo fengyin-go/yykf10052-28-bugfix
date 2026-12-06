@@ -15,6 +15,8 @@ class BaseModuleService:
     ACTION_RULES: dict[str, str] = {}
     NEGATIVE_ACTIONS: list[str] = []
     ACTION_HOLD = None
+    #: 本模块写事务需要一并加载并提交的关联模块（跨模块业务口径在这些服务里落地）。
+    EXTRA_TX_MODULES: tuple[str, ...] = ()
 
     def list_entries(
         self,
@@ -45,7 +47,7 @@ class BaseModuleService:
         return store.find(self.MODULE, entry_id)
 
     def create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
-        with store.edit(self.MODULE):
+        with store.transaction(self.MODULE, *self.EXTRA_TX_MODULES):
             return self._create_entry(values)
 
     def _create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
@@ -65,8 +67,16 @@ class BaseModuleService:
         self.after_create(entry)
         return entry, []
 
-    def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
-        with store.edit(self.MODULE):
+    def run_action(
+        self,
+        entry_id: int,
+        action: str,
+        *,
+        idempotency_key: str | None = None,
+        effective_at: str | None = None,
+        simulate_interrupt: bool = False,
+    ) -> tuple[dict[str, Any] | None, str]:
+        with store.transaction(self.MODULE, *self.EXTRA_TX_MODULES):
             return self._run_action(entry_id, action)
 
     def _run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
@@ -84,10 +94,20 @@ class BaseModuleService:
             if any(row.get(field) == entry[field] and row['status'] == hold['source_status']
                    for row in store.rows(hold['source'])):
                 return None, hold['message']
+        previous_status = entry.get("status")
+        previous_pending = entry.get("pending")
+        previous_abnormal = entry.get("abnormal")
         entry["status"] = target
         entry["pending"] = target not in ("已确认", self.STATUS_ORDER[-1])
         entry["abnormal"] = action in self.NEGATIVE_ACTIONS
-        self.after_action(entry, action)
+        # after_action 可返回一句拒绝原因：此时回滚状态流转（业务钩子自身不得先做
+        # 任何跨模块写入；校验类失败在写入前返回），由调用方按 ok=False 处理。
+        rejection = self.after_action(entry, action)
+        if rejection:
+            entry["status"] = previous_status
+            entry["pending"] = previous_pending
+            entry["abnormal"] = previous_abnormal
+            return None, str(rejection)
         return entry, f"{self.ENTITY}已{action}"
 
     def domain_snapshot(self) -> dict[str, Any]:
@@ -106,9 +126,8 @@ class BaseModuleService:
             "abnormal": sum(1 for row in rows if row.get("abnormal")),
         }
 
-
     def after_create(self, entry):
         pass
 
     def after_action(self, entry, action):
-        pass
+        return None
